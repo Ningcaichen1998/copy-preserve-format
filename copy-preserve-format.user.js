@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         复制网页保留原格式
 // @namespace    https://workbuddy.local/
-// @version      1.1.0
+// @version      1.2.0
 // @description  复制网页内容时把选中内容的 HTML 和样式完整写入剪贴板，粘贴到 Word/飞书/公众号等富文本编辑器可保留原格式；同时解除网站的禁止选中、禁止复制、右键限制。
 // @author       WorkBuddy
 // @match        *://*/*
@@ -25,7 +25,7 @@
 
   // 需要内联的样式属性（覆盖常见排版需求）
   const STYLE_PROPS = [
-    'color', 'background-color',
+    'color', 'background-color', 'background-image',
     'font-family', 'font-size', 'font-weight', 'font-style',
     'font-variant', 'text-transform',
     'line-height', 'text-align', 'text-decoration-line',
@@ -38,20 +38,24 @@
     'list-style-type'
   ];
 
+  // 这些计算值等于默认值，内联只会徒增体积，直接跳过
+  const SKIP_VALUES = new Set(['none', 'normal', 'auto', 'initial', 'inherit']);
+
   /* ---------- 1. 把实时计算样式内联到克隆节点 ---------- */
   function applyComputedStyle(src, dst) {
     if (!INLINE_STYLES || src.nodeType !== Node.ELEMENT_NODE) return;
     const cs = window.getComputedStyle(src);
+    let css = '';
     for (const prop of STYLE_PROPS) {
-      try {
-        const v = cs.getPropertyValue(prop);
-        if (v) dst.style.setProperty(prop, v);
-      } catch (e) { /* 忽略个别不支持的属性 */ }
+      const v = cs.getPropertyValue(prop);
+      if (v && !SKIP_VALUES.has(v)) css += prop + ':' + v + ';';
     }
+    if (css) dst.style.cssText += css; // 追加赋值，保留原有行内样式，且一次解析
   }
 
   // 按选区递归克隆：保留与源节点的对应关系，才能正确内联样式
-  function buildClone(node, range) {
+  // budget：元素计数器，超限时置 exceeded 并提前退出（由调用方回退快速克隆）
+  function buildClone(node, range, budget) {
     if (node.nodeType === Node.TEXT_NODE) {
       let text = node.nodeValue;
       if (node === range.startContainer) text = text.slice(range.startOffset);
@@ -59,6 +63,14 @@
       return document.createTextNode(text);
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return null;
+
+    if (budget) {
+      budget.n++;
+      if (budget.n > MAX_INLINE_ELEMENTS) {
+        budget.exceeded = true;
+        return null;
+      }
+    }
 
     const clone = node.cloneNode(false); // 浅克隆，保留标签和原有行内样式/class
     applyComputedStyle(node, clone);
@@ -81,14 +93,14 @@
     for (; i < end; i++) {
       const child = children[i];
       if (!range.intersectsNode(child)) continue;
-      const c = buildClone(child, range);
+      const c = buildClone(child, range, budget);
       if (c) clone.appendChild(c);
     }
     return clone;
   }
 
   // 从一个 Range 构建克隆片段（内联样式路径）
-  function buildFromRange(range) {
+  function buildFromRange(range, budget) {
     const frag = document.createDocumentFragment();
     const root = range.commonAncestorContainer;
     if (root.nodeType === Node.TEXT_NODE) {
@@ -103,7 +115,7 @@
     for (; i < end; i++) {
       const child = children[i];
       if (!range.intersectsNode(child)) continue;
-      const c = buildClone(child, range);
+      const c = buildClone(child, range, budget);
       if (c) frag.appendChild(c);
     }
     return frag;
@@ -120,12 +132,17 @@
       const container = document.createElement('div');
       for (let i = 0; i < sel.rangeCount; i++) {
         const range = sel.getRangeAt(i);
-        const quick = range.cloneContents(); // 快速克隆（不含样式内联）
-        const elCount = quick.querySelectorAll ? quick.querySelectorAll('*').length : 0;
-        if (INLINE_STYLES && elCount <= MAX_INLINE_ELEMENTS) {
-          container.appendChild(buildFromRange(range)); // 精确克隆 + 内联样式
+        if (!INLINE_STYLES) {
+          container.appendChild(range.cloneContents()); // 关闭内联：直接快速克隆
+          continue;
+        }
+        // 先递归克隆并计数，仅超限时才回退快速克隆（公共路径零额外克隆）
+        const budget = { n: 0, exceeded: false };
+        const frag = buildFromRange(range, budget);
+        if (budget.exceeded) {
+          container.appendChild(range.cloneContents());
         } else {
-          container.appendChild(quick); // 大选区 / 关闭内联时走快速路径
+          container.appendChild(frag);
         }
       }
 
