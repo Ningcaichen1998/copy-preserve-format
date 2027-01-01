@@ -166,16 +166,32 @@
 
   /* ---------- 脚本注入检测（脚本会注入一条 user-select 覆盖样式） ---------- */
   var detect = document.getElementById('detect');
-  var injected = Array.prototype.some.call(document.querySelectorAll('style'), function (s) {
-    return /user-select:\s*text\s*!important/.test(s.textContent);
-  });
-  if (injected) {
-    detect.className = 'ok';
-    detect.textContent = '✔ 检测到脚本已注入本页（user-select 覆盖样式存在）。若你手动关闭了 UNLOCK_SELECT，此检测可能不显示，但不代表其他功能失效。';
-  } else {
-    detect.className = 'no';
-    detect.textContent = '⚠ 未检测到脚本注入。请确认 Tampermonkey 已安装并启用脚本后刷新本页（file:// 需允许访问文件网址）。你仍可继续测试，失败结果即代表脚本未生效。';
+  function checkInjected() {
+    return Array.prototype.some.call(document.querySelectorAll('style'), function (s) {
+      return /user-select:\s*text\s*!important/.test(s.textContent);
+    });
   }
+  function renderDetect() {
+    var injected = checkInjected();
+    var isFile = location.protocol === 'file:';
+    var url = location.href;
+    if (injected) {
+      detect.className = 'ok';
+      detect.textContent = '✔ 检测到脚本已注入本页，可以开始逐项测试。';
+    } else {
+      detect.className = 'no';
+      var tips = ['⚠ 未检测到脚本注入，所有功能测试都会显示失败。可能的原因：'];
+      tips.push('① 如果本页是在聊天工具/AI 助手的内置预览面板打开的（当前地址：' + url + '）——预览环境没有油猴，请把 test-page.html 保存到本地，用你自己的浏览器打开。');
+      if (isFile) {
+        tips.push('② 本页通过 file:// 打开：请到浏览器「扩展管理 → Tampermonkey → 详情」勾选「允许访问文件网址」，然后刷新本页。');
+      }
+      tips.push('③ 确认 Tampermonkey 已安装、脚本已启用且为最新版（≥1.2.0），然后刷新本页。');
+      detect.innerHTML = tips.map(function (t) { return '<div>' + t + '</div>'; }).join('');
+    }
+  }
+  renderDetect();
+  // 样式可能在 DOMContentLoaded 前后才注入，加载完成后再复查两次
+  window.addEventListener('load', function () { setTimeout(renderDetect, 300); setTimeout(renderDetect, 1500); });
 
   var pasteArea = document.getElementById('pasteArea');
   var results = document.getElementById('results');
