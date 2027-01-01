@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         复制网页保留原格式
 // @namespace    https://workbuddy.local/
-// @version      1.0.0
+// @version      1.0.1
 // @description  复制网页内容时把选中内容的 HTML 和样式完整写入剪贴板，粘贴到 Word/飞书/公众号等富文本编辑器可保留原格式；同时解除网站的禁止选中、禁止复制、右键限制。
 // @author       WorkBuddy
 // @match        *://*/*
+// @include      file:///*
 // @exclude      https://docs.google.com/*
 // @run-at       document-start
 // @grant        none
@@ -28,7 +29,8 @@
     'text-indent', 'letter-spacing', 'white-space',
     'margin-top', 'margin-bottom',
     'padding-top', 'padding-bottom', 'padding-left', 'padding-right',
-    'border', 'border-collapse', 'border-spacing',
+    'border-width', 'border-style', 'border-color',
+    'border-collapse', 'border-spacing',
     'width', 'max-width', 'vertical-align',
     'list-style-type'
   ];

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>copy-preserve-format 脚本功能自测试</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f5f6f8; color: #2b2f36; line-height: 1.6;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #6b7280; font-size: 14px; margin-bottom: 16px; }
+  #detect {
+    padding: 10px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 20px;
+    border: 1px solid #e5e7eb; background: #fff;
+  }
+  #detect.ok  { border-color: #34d399; background: #ecfdf5; color: #047857; }
+  #detect.no  { border-color: #fbbf24; background: #fffbeb; color: #b45309; }
+  .card {
+    background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+    padding: 18px 20px; margin-bottom: 18px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card .desc { font-size: 13px; color: #6b7280; margin-bottom: 12px; }
+  .btn {
+    display: inline-block; border: none; border-radius: 6px; cursor: pointer;
+    background: #2563eb; color: #fff; font-size: 14px; padding: 8px 16px; margin-right: 8px;
+  }
+  .btn.gray { background: #6b7280; }
+  .btn.sm { padding: 4px 10px; font-size: 13px; }
+  .btn:active { transform: translateY(1px); }
+
+  /* ===== 用例1 专用样式（故意用 class 而非行内样式，检验脚本的内联能力） ===== */
+  #case1 .t-title { color: #1d4ed8; font-size: 24px; font-weight: 700; margin: 0 0 8px; }
+  #case1 .t-para  { font-size: 15px; line-height: 2; text-indent: 2em; }
+  #case1 .t-red   { color: #e11d48; font-weight: 600; }
+  #case1 .t-bold  { font-weight: 700; color: #7c3aed; }
+  #case1 .t-list  { list-style-type: square; }
+  #case1 .t-list li { color: #047857; }
+  #case1 .t-table { border-collapse: collapse; margin-top: 8px; }
+  #case1 .t-table th, #case1 .t-table td {
+    border: 1px solid #94a3b8; padding: 4px 14px; font-size: 14px;
+  }
+  #case1 .t-table th { background: #e0e7ff; color: #1e3a8a; }
+  #case1 .t-quote {
+    margin: 10px 0 0; padding: 8px 14px;
+    border-left: 4px solid #f59e0b; background: #fffbeb; color: #92400e;
+  }
+
+  /* ===== 用例2：禁止选中 ===== */
+  #case2 {
+    padding: 10px 14px; background: #fef2f2; border: 1px dashed #fca5a5;
+    border-radius: 8px; -webkit-user-select: none; user-select: none;
+  }
+
+  /* ===== 用例3：复制劫持区 ===== */
+  #case3 {
+    padding: 10px 14px; background: #eff6ff; border: 1px dashed #93c5fd;
+    border-radius: 8px;
+  }
+
+  /* ===== 用例4：右键限制区 ===== */
+  #case4 {
+    padding: 10px 14px; background: #f0fdf4; border: 1px dashed #86efac;
+    border-radius: 8px;
+  }
+
+  /* ===== 粘贴区与结果 ===== */
+  #pasteArea {
+    min-height: 110px; border: 2px dashed #cbd5e1; border-radius: 8px;
+    padding: 12px 14px; background: #fff; outline: none;
+  }
+  #pasteArea:focus { border-color: #2563eb; }
+  #results { margin-top: 14px; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+  .pass { color: #059669; }
+  .fail { color: #dc2626; }
+  #summary { font-weight: 700; margin-top: 8px; }
+  .hint { font-size: 13px; color: #2563eb; margin-top: 10px; min-height: 18px; }
+  footer { margin-top: 24px; font-size: 12px; color: #9ca3af; }
+  code { background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>copy-preserve-format 脚本功能自测试</h1>
+  <div class="sub">在安装了 Tampermonkey 并启用脚本的浏览器中打开本页，逐项验证脚本是否生效</div>
+  <div id="detect">正在检测脚本注入状态…</div>
+
+  <!-- 用例 1 -->
+  <div class="card">
+    <h3>用例 1 · 富格式保留（自动检测）</h3>
+    <div class="desc">下方内容的样式全部写在 class 里（非行内）。脚本生效时，复制会把计算后的样式<b>内联</b>进 HTML，粘贴后仍保留颜色、字号、表格等。</div>
+    <div id="case1">
+      <h2 class="t-title">格式保留测试标题</h2>
+      <p class="t-para">这是一段包含<span class="t-red">彩色强调文字</span>与<strong class="t-bold">加粗文本</strong>的混排段落，用来验证字体颜色、粗细与首行缩进是否被保留。</p>
+      <ul class="t-list">
+        <li>方形符号列表项目一</li>
+        <li>方形符号列表项目二</li>
+      </ul>
+      <table class="t-table">
+        <tr><th>名称</th><th>数量</th></tr>
+        <tr><td>苹果</td><td>12</td></tr>
+        <tr><td>橙子</td><td>8</td></tr>
+      </table>
+      <blockquote class="t-quote">这是一段引用块，验证边框与背景色。</blockquote>
+    </div>
+    <button class="btn" data-case="1" data-target="case1">① 选中并复制本区</button>
+    <span class="hint" id="hint1"></span>
+  </div>
+
+  <!-- 用例 2 -->
+  <div class="card">
+    <h3>用例 2 · 解除禁止选中（人工确认）</h3>
+    <div class="desc">下方区域设置了 <code>user-select: none</code>。脚本生效时你可以直接用鼠标拖选其中的文字。</div>
+    <div id="case2">禁止选中测试：脚本生效时，这句话可以被鼠标直接拖选复制。</div>
+    <button class="btn sm" data-manual="2" data-result="pass">✔ 可以选中</button>
+    <button class="btn sm gray" data-manual="2" data-result="fail">✘ 无法选中</button>
+    <span class="hint" id="hint2"></span>
+  </div>
+
+  <!-- 用例 3 -->
+  <div class="card">
+    <h3>用例 3 · 拦截复制劫持（自动检测）</h3>
+    <div class="desc">本页面对下方区域的复制做了「劫持」：会强行在剪贴板文本末尾追加一行版权声明。脚本生效时该劫持会被拦截，粘贴结果中<b>不应出现</b>版权声明。</div>
+    <div id="case3">复制劫持测试：从这段话复制内容，检查粘贴结果是否被追加了版权声明。</div>
+    <button class="btn" data-case="3" data-target="case3">① 选中并复制本区</button>
+    <span class="hint" id="hint3"></span>
+  </div>
+
+  <!-- 用例 4 -->
+  <div class="card">
+    <h3>用例 4 · 恢复右键菜单（人工确认）</h3>
+    <div class="desc">下方区域屏蔽了右键菜单。脚本生效时，在该区域内点击右键应能正常弹出浏览器菜单。</div>
+    <div id="case4">右键测试：在这片绿色区域上点击鼠标右键试试。</div>
+    <button class="btn sm" data-manual="4" data-result="pass">✔ 右键菜单正常</button>
+    <button class="btn sm gray" data-manual="4" data-result="fail">✘ 右键被屏蔽</button>
+    <span class="hint" id="hint4"></span>
+  </div>
+
+  <!-- 粘贴区 -->
+  <div class="card">
+    <h3>② 粘贴区</h3>
+    <div class="desc">点击下面的虚线框，按 <code>Ctrl+V</code> 粘贴，然后点「检查粘贴结果」。</div>
+    <div id="pasteArea" contenteditable="true"></div>
+    <div style="margin-top:10px">
+      <button class="btn" id="analyze">③ 检查粘贴结果</button>
+      <button class="btn gray" id="clear">清空</button>
+    </div>
+    <div id="results"></div>
+  </div>
+
+  <footer>
+    提示：若脚本通过 <code>file://</code> 打开本页，需在浏览器扩展管理中为 Tampermonkey 勾选「允许访问文件网址」。
+    本页会模拟复制劫持（用例 3）与右键屏蔽（用例 4），属于测试用途，不影响其他网页。
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 脚本注入检测（脚本会注入一条 user-select 覆盖样式） ---------- */
+  var detect = document.getElementById('detect');
+  var injected = Array.prototype.some.call(document.querySelectorAll('style'), function (s) {
+    return /user-select:\s*text\s*!important/.test(s.textContent);
+  });
+  if (injected) {
+    detect.className = 'ok';
+    detect.textContent = '✔ 检测到脚本已注入本页（user-select 覆盖样式存在）。若你手动关闭了 UNLOCK_SELECT，此检测可能不显示，但不代表其他功能失效。';
+  } else {
+    detect.className = 'no';
+    detect.textContent = '⚠ 未检测到脚本注入。请确认 Tampermonkey 已安装并启用脚本后刷新本页（file:// 需允许访问文件网址）。你仍可继续测试，失败结果即代表脚本未生效。';
+  }
+
+  var pasteArea = document.getElementById('pasteArea');
+  var results = document.getElementById('results');
+  var currentCase = null;
+
+  /* ---------- 本页面模拟的「复制劫持」（用例 3） ---------- */
+  document.addEventListener('copy', function (e) {
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    var case3 = document.getElementById('case3');
+    if (case3.contains(sel.anchorNode)) {
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', sel.toString() + '\n【版权所有 © 测试页，转载请注明出处】');
+      e.clipboardData.setData('text/html', '');
+    }
+  }); // 注意：脚本生效时，其捕获阶段监听会阻止本处理器执行
+
+  /* ---------- 用例 4：屏蔽右键 ---------- */
+  document.getElementById('case4').addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+  });
+
+  /* ---------- 复制按钮 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('button[data-case]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var el = document.getElementById(btn.getAttribute('data-target'));
+      currentCase = parseInt(btn.getAttribute('data-case'), 10);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      sel.addRange(range);
+      document.execCommand('copy');
+      setHint(currentCase, '已复制，请到下方粘贴区按 Ctrl+V，然后点「检查粘贴结果」。');
+      results.innerHTML = '';
+    });
+  });
+
+  /* ---------- 人工确认按钮（用例 2 / 4） ---------- */
+  var manualResults = {};
+  Array.prototype.forEach.call(document.querySelectorAll('button[data-manual]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-manual');
+      manualResults[id] = btn.getAttribute('data-result') === 'pass';
+      setHint(parseInt(id, 10), manualResults[id]
+        ? '✔ 记录为通过（脚本功能正常）'
+        : '✘ 记录为未通过（脚本未生效或未启用）');
+    });
+  });
+
+  function setHint(id, text) {
+    var el = document.getElementById('hint' + id);
+    if (el) el.textContent = text;
+  }
+
+  /* ---------- 检查 ---------- */
+  document.getElementById('analyze').addEventListener('click', function () {
+    results.innerHTML = '';
+    if (!currentCase) {
+      summary('请先点击某个用例的「选中并复制本区」按钮。', false);
+      return;
+    }
+    if (currentCase === 1) checkCase1();
+    else if (currentCase === 3) checkCase3();
+  });
+
+  document.getElementById('clear').addEventListener('click', function () {
+    pasteArea.innerHTML = '';
+    results.innerHTML = '';
+  });
+
+  function addRow(ok, label) {
+    var row = document.createElement('div');
+    row.className = 'row ' + (ok ? 'pass' : 'fail');
+    row.textContent = (ok ? '✔ ' : '✘ ') + label;
+    results.appendChild(row);
+    return ok;
+  }
+
+  function summary(text, ok) {
+    var s = document.createElement('div');
+    s.id = 'summary';
+    s.className = ok ? 'pass' : 'fail';
+    s.textContent = text;
+    results.appendChild(s);
+  }
+
+  /* 用例 1：逐项核对粘贴内容 */
+  function checkCase1() {
+    var pass = 0, total = 0;
+    function check(ok, label) { total++; if (addRow(ok, label)) pass++; }
+
+    var srcTitle = document.querySelector('#case1 .t-title');
+    var srcRed = document.querySelector('#case1 .t-red');
+    var srcBold = document.querySelector('#case1 .t-bold');
+    var srcTh = document.querySelector('#case1 .t-table th');
+
+    var pTitle = pasteArea.querySelector('h2');
+    check(!!pTitle, '标题标签 <h2> 被保留');
+    check(!!pTitle && pTitle.style.fontSize === getComputedStyle(srcTitle).fontSize,
+      '标题字号已内联（' + getComputedStyle(srcTitle).fontSize + '）');
+    check(!!pTitle && pTitle.style.color === getComputedStyle(srcTitle).color,
+      '标题颜色已内联（' + getComputedStyle(srcTitle).color + '）');
+
+    var pRed = null;
+    Array.prototype.forEach.call(pasteArea.querySelectorAll('span'), function (sp) {
+      if (sp.textContent.indexOf('彩色强调文字') !== -1) pRed = sp;
+    });
+    check(!!pRed && pRed.style.color === getComputedStyle(srcRed).color,
+      '彩色文字颜色已内联（' + getComputedStyle(srcRed).color + '）');
+
+    var pBold = pasteArea.querySelector('strong, b');
+    var fw = pBold && (pBold.style.fontWeight || '');
+    check(!!pBold && (fw === '700' || fw === 'bold' || pBold.tagName === 'STRONG' || pBold.tagName === 'B'),
+      '加粗文本被保留');
+    if (pBold && (fw === '700' || fw === 'bold')) {
+      check(pBold.style.color === getComputedStyle(srcBold).color,
+        '加粗文字颜色已内联（' + getComputedStyle(srcBold).color + '）');
+    } else {
+      check(false, '加粗文字颜色已内联（依赖 font-weight 内联）');
+    }
+
+    check(pasteArea.querySelectorAll('ul li').length >= 2, '列表结构（ul > li × 2）被保留');
+
+    var pTable = pasteArea.querySelector('table');
+    check(!!pTable && pTable.querySelectorAll('td').length >= 4, '表格结构（2 列 × 3 行）被保留');
+    var pTh = pasteArea.querySelector('th');
+    check(!!pTh && !!pTh.style.borderWidth && pTh.style.borderWidth !== 'medium',
+      '表格边框样式已内联');
+
+    check(!!pasteArea.querySelector('blockquote'), '引用块（blockquote）被保留');
+
+    var text = pasteArea.innerText || '';
+    check(text.indexOf('格式保留测试标题') !== -1, '纯文本内容完整');
+
+    summary('用例 1 结果：' + pass + ' / ' + total + ' 项通过' +
+      (pass === total ? '，脚本工作正常！' : '。存在未通过项，请检查脚本是否启用。'), pass === total);
+  }
+
+  /* 用例 3：检查粘贴文本是否含劫持追加的版权声明 */
+  function checkCase3() {
+    var text = pasteArea.innerText || '';
+    var hijacked = text.indexOf('版权所有') !== -1;
+    addRow(!hijacked, hijacked
+      ? '粘贴文本中出现了「版权所有」声明 —— 页面劫持生效，脚本未拦截'
+      : '粘贴文本干净，无劫持追加内容 —— 脚本成功拦截了复制劫持');
+    summary('用例 3 结果：' + (hijacked ? '未通过' : '通过'), !hijacked);
+  }
+})();
+</script>
+</body>
+</html>
