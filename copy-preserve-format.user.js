@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         复制网页保留原格式
 // @namespace    https://workbuddy.local/
-// @version      1.0.1
+// @version      1.1.0
 // @description  复制网页内容时把选中内容的 HTML 和样式完整写入剪贴板，粘贴到 Word/飞书/公众号等富文本编辑器可保留原格式；同时解除网站的禁止选中、禁止复制、右键限制。
 // @author       WorkBuddy
 // @match        *://*/*
@@ -19,12 +19,15 @@
   const INLINE_STYLES = true;  // 把网页的 CSS 样式内联到复制内容里（粘贴后格式一致的关键）
   const UNLOCK_SELECT = true;  // 解除网站的禁止选中（user-select: none）
   const UNLOCK_COPY   = true;  // 解除网站的复制劫持 / 右键菜单限制
+  // 内联样式的最大元素数量：超过后退回快速克隆（保留 class、不做样式内联），避免大选区卡顿
+  const MAX_INLINE_ELEMENTS = 2000;
   /* ===================================================== */
 
   // 需要内联的样式属性（覆盖常见排版需求）
   const STYLE_PROPS = [
     'color', 'background-color',
     'font-family', 'font-size', 'font-weight', 'font-style',
+    'font-variant', 'text-transform',
     'line-height', 'text-align', 'text-decoration-line',
     'text-indent', 'letter-spacing', 'white-space',
     'margin-top', 'margin-bottom',
@@ -60,12 +63,50 @@
     const clone = node.cloneNode(false); // 浅克隆，保留标签和原有行内样式/class
     applyComputedStyle(node, clone);
 
-    for (const child of node.childNodes) {
+    // 剔除无意义的 id 与事件属性，粘贴时更干净、更安全
+    if (clone.removeAttribute) {
+      clone.removeAttribute('id');
+      for (const attr of Array.from(clone.attributes)) {
+        if (/^on/i.test(attr.name)) clone.removeAttribute(attr.name);
+      }
+    }
+
+    // 处理元素节点作为选区起点/终点时的偏移，避免把选区外的兄弟节点也克隆进来
+    const children = node.childNodes;
+    let i = 0;
+    let end = children.length;
+    if (node === range.startContainer) i = range.startOffset;
+    if (node === range.endContainer) end = range.endOffset;
+
+    for (; i < end; i++) {
+      const child = children[i];
       if (!range.intersectsNode(child)) continue;
       const c = buildClone(child, range);
       if (c) clone.appendChild(c);
     }
     return clone;
+  }
+
+  // 从一个 Range 构建克隆片段（内联样式路径）
+  function buildFromRange(range) {
+    const frag = document.createDocumentFragment();
+    const root = range.commonAncestorContainer;
+    if (root.nodeType === Node.TEXT_NODE) {
+      frag.appendChild(document.createTextNode(range.toString()));
+      return frag;
+    }
+    const children = root.childNodes;
+    let i = 0;
+    let end = children.length;
+    if (root === range.startContainer) i = range.startOffset;
+    if (root === range.endContainer) end = range.endOffset;
+    for (; i < end; i++) {
+      const child = children[i];
+      if (!range.intersectsNode(child)) continue;
+      const c = buildClone(child, range);
+      if (c) frag.appendChild(c);
+    }
+    return frag;
   }
 
   /* ---------- 2. 拦截复制事件，写入富文本 ---------- */
@@ -79,15 +120,12 @@
       const container = document.createElement('div');
       for (let i = 0; i < sel.rangeCount; i++) {
         const range = sel.getRangeAt(i);
-        const root = range.commonAncestorContainer;
-        if (root.nodeType === Node.TEXT_NODE) {
-          container.appendChild(document.createTextNode(range.toString()));
+        const quick = range.cloneContents(); // 快速克隆（不含样式内联）
+        const elCount = quick.querySelectorAll ? quick.querySelectorAll('*').length : 0;
+        if (INLINE_STYLES && elCount <= MAX_INLINE_ELEMENTS) {
+          container.appendChild(buildFromRange(range)); // 精确克隆 + 内联样式
         } else {
-          for (const child of root.childNodes) {
-            if (!range.intersectsNode(child)) continue;
-            const c = buildClone(child, range);
-            if (c) container.appendChild(c);
-          }
+          container.appendChild(quick); // 大选区 / 关闭内联时走快速路径
         }
       }
 
@@ -110,7 +148,7 @@
     const inject = () => {
       const style = document.createElement('style');
       style.textContent =
-        'html * { -webkit-user-select: text !important; -moz-user-select: text !important; user-select: text !important; }';
+        'html * { -webkit-user-select: text !important; -moz-user-select: text !important; -ms-user-select: text !important; user-select: text !important; }';
       (document.head || document.documentElement).appendChild(style);
     };
     if (document.documentElement) inject();
